@@ -1,0 +1,11 @@
+"""Unit tests for the CI/CD laboratory."""
+
+from application import TestMe
+
+
+def test_take_five():
+    assert TestMe().take_five() == 5
+
+
+def test_port():
+    assert TestMe().port() == 8000

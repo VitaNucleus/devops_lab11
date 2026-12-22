@@ -1,0 +1,17 @@
+name: GitHub Actions DevOps course
+
+on:
+  push:
+    branches: [dev]
+
+permissions:
+  contents: read
+
+jobs:
+  runner-info:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo "I run my first GitHub Actions workflow"
+      - run: uptime
+      - run: pwd
+      - run: whoami
