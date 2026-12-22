@@ -1,0 +1,94 @@
+name: Publish Docker image
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lab11-release
+  cancel-in-progress: false
+
+jobs:
+  push-to-registry:
+    runs-on: ubuntu-24.04
+    outputs:
+      image: ${{ steps.image-ref.outputs.image }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v4
+        with:
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_TOKEN }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Build and push Docker image
+        id: publish
+        uses: docker/build-push-action@v7
+        with:
+          context: ./server
+          push: true
+          platforms: linux/amd64
+          tags: docker.io/${{ secrets.DOCKER_USERNAME }}/devops-psu:${{ github.sha }}
+
+      - name: Export image reference
+        id: image-ref
+        env:
+          IMAGE_NAME: docker.io/${{ secrets.DOCKER_USERNAME }}/devops-psu
+          IMAGE_DIGEST: ${{ steps.publish.outputs.digest }}
+        run: |
+          [[ "$IMAGE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          printf 'image=%s@%s\n' "$IMAGE_NAME" "$IMAGE_DIGEST" >> "$GITHUB_OUTPUT"
+
+  update-release:
+    needs: push-to-registry
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: Commit manifest to release
+        env:
+          IMAGE_REF: ${{ needs.push-to-registry.outputs.image }}
+        run: |
+          set -euo pipefail
+
+          manifest=server-k8s-manifests/devops-psu.yml
+          rendered="$RUNNER_TEMP/devops-psu.yml"
+
+          [[ -n "$IMAGE_REF" ]]
+          grep -q 'image: RELEASE_IMAGE$' "$manifest"
+          sed "s|image: RELEASE_IMAGE$|image: $IMAGE_REF|" "$manifest" > "$rendered"
+
+          if git show-ref --verify --quiet refs/remotes/origin/release; then
+            git switch -c release --track origin/release
+          else
+            git switch -c release
+          fi
+
+          mkdir -p server-k8s-manifests
+          cp "$rendered" "$manifest"
+
+          git config user.name "Release Runner"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "$manifest"
+
+          if git diff --cached --quiet; then
+            echo "The release manifest already points to this image."
+            exit 0
+          fi
+
+          git commit -m "Release image from ${GITHUB_SHA:0:12}"
+          git push origin HEAD:release
