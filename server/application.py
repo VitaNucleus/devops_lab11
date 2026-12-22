@@ -12,7 +12,7 @@ class TestMe:
 
     def take_five(self):
         """Return the value checked by the unit test."""
-        return 4
+        return 5
 
     def port(self):
         """Return the HTTP server port."""
