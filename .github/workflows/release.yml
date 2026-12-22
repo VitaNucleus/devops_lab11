@@ -15,7 +15,8 @@ jobs:
   push-to-registry:
     runs-on: ubuntu-24.04
     outputs:
-      image: ${{ steps.image-ref.outputs.image }}
+      digest: ${{ steps.publish.outputs.digest }}
+
     steps:
       - uses: actions/checkout@v6
         with:
@@ -39,20 +40,12 @@ jobs:
           platforms: linux/amd64
           tags: docker.io/${{ secrets.DOCKER_USERNAME }}/devops-psu:${{ github.sha }}
 
-      - name: Export image reference
-        id: image-ref
-        env:
-          IMAGE_NAME: docker.io/${{ secrets.DOCKER_USERNAME }}/devops-psu
-          IMAGE_DIGEST: ${{ steps.publish.outputs.digest }}
-        run: |
-          [[ "$IMAGE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
-          printf 'image=%s@%s\n' "$IMAGE_NAME" "$IMAGE_DIGEST" >> "$GITHUB_OUTPUT"
-
   update-release:
     needs: push-to-registry
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+
     steps:
       - uses: actions/checkout@v6
         with:
@@ -61,15 +54,28 @@ jobs:
 
       - name: Commit manifest to release
         env:
-          IMAGE_REF: ${{ needs.push-to-registry.outputs.image }}
+          DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
+          IMAGE_DIGEST: ${{ needs.push-to-registry.outputs.digest }}
         run: |
           set -euo pipefail
 
+          : "${DOCKER_USERNAME:?DOCKER_USERNAME is not set}"
+          : "${IMAGE_DIGEST:?Build job did not provide an image digest}"
+
+          if [[ ! "$IMAGE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "Unexpected image digest format." >&2
+            exit 1
+          fi
+
+          IMAGE_REF="docker.io/${DOCKER_USERNAME}/devops-psu@${IMAGE_DIGEST}"
           manifest=server-k8s-manifests/devops-psu.yml
           rendered="$RUNNER_TEMP/devops-psu.yml"
 
-          [[ -n "$IMAGE_REF" ]]
-          grep -q 'image: RELEASE_IMAGE$' "$manifest"
+          if ! grep -q 'image: RELEASE_IMAGE$' "$manifest"; then
+            echo "RELEASE_IMAGE placeholder not found in $manifest" >&2
+            exit 1
+          fi
+
           sed "s|image: RELEASE_IMAGE$|image: $IMAGE_REF|" "$manifest" > "$rendered"
 
           if git show-ref --verify --quiet refs/remotes/origin/release; then
