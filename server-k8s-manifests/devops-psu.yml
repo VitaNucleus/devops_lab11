@@ -16,7 +16,7 @@ spec:
     spec:
       containers:
         - name: devops-psu-server
-          image: docker.io/daniilzyr/devops-psu@sha256:333a3c4c14893b4a0d4755eccd44ad16c9cea79babc79f66e9fae85b7e64be9c
+          image: docker.io/daniilzyr/devops-psu@sha256:29162d68d036f16b69fdef563fdc20356552d2dfc492b5b131ab69918b7653ea
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
